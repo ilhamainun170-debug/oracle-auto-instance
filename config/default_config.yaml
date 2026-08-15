@@ -1,0 +1,46 @@
+# Oracle Cloud Auto Instance Creator Configuration
+
+oci:
+  user_ocid: "ocid1.user.oc1..aaaaaaaapf6ftvyhymvzkbtc6k32kjpaden6n5mb43hvy5fh76eebb4zwajq"
+  tenancy_ocid: "ocid1.tenancy.oc1..aaaaaaaamskmvermzaohas3lpdwvdp4uxpps2qdfdgb3fwovsmxoz3hnteba"
+  compartment_ocid: "ocid1.tenancy.oc1..aaaaaaaamskmvermzaohas3lpdwvdp4uxpps2qdfdgb3fwovsmxoz3hnteba"
+  fingerprint: "9e:49:8e:5c:3a:fc:e0:8c:fa:bf:1a:52:d8:05:4e:0e"
+  region: "ap-batam-1"
+  key_file_path: "./oci_api_key.pem"
+  key_content: ""
+
+instance:
+  display_name: "Oracle-Ubuntu-A1-Free"
+  shape: "VM.Standard.A1.Flex"
+  ocpus: 2.0
+  memory_in_gbs: 12.0
+  boot_volume_size_in_gbs: 50
+  operating_system: "Canonical Ubuntu"
+  os_version: "24.04"
+  always_free_mode: true
+
+network:
+  vcn_name: "Auto-VCN-IPv4"
+  subnet_name: "Auto-PublicSubnet-IPv4"
+  auto_create_if_missing: true
+  assign_public_ip: true
+  enable_ipv6: false
+
+retry:
+  presets_minutes: [1, 2, 5, 10, 15, 30]
+  use_exponential_backoff: true
+  max_retries: 0
+  rotate_ad: true
+  rotate_fd: true
+
+telegram:
+  enabled: true
+  bot_token: "8949073330:AAEJJPxfxOg4JvFggXZ6OXHlxIw63VSnWXQ"
+  chat_id: "6093512734"
+  notify_on_retry: false
+  notify_on_success: true
+
+storage:
+  keys_dir: "./keys"
+  db_path: "./history.db"
+  logs_dir: "./logs"
