@@ -14,8 +14,8 @@ def test_load_default_config():
     config = AppSettings.load_from_yaml("config/default_config.yaml")
     assert config.oci.region == "ap-batam-1"
     assert config.instance.shape == "VM.Standard.A1.Flex"
-    assert config.instance.ocpus == 2.0
-    assert config.instance.memory_in_gbs == 12.0
+    assert config.instance.ocpus == 1.0
+    assert config.instance.memory_in_gbs == 6.0
     assert config.instance.boot_volume_size_in_gbs == 50
     assert config.network.enable_ipv6 is False
 

@@ -13,6 +13,8 @@ from network.network_provisioner import NetworkProvisioner
 from compute.instance_service import InstanceService
 from retry.rotator import DomainRotator
 from retry.backoff import BackoffCalculator
+from db.history_repository import HistoryRepository
+from db.models import RetryLogRecord, InstanceHistoryRecord
 from logger.log_manager import logger
 
 
@@ -28,6 +30,7 @@ class RetryEngine:
         self.settings = settings
         self.auth_manager = auth_manager
         self.on_status_update = on_status_update
+        self.repo = HistoryRepository(self.settings.storage.db_path)
         self.is_running = False
         self.stop_requested = False
         self.session_id = ""
@@ -133,6 +136,24 @@ class RetryEngine:
                 fault_domain=fd
             )
 
+            backoff_sec = backoff_calc.get_delay_seconds(attempt_count)
+
+            # Persist attempt log into SQLite
+            retry_record = RetryLogRecord(
+                session_id=self.session_id,
+                attempt_number=attempt_count,
+                availability_domain=ad,
+                fault_domain=fd,
+                status_code=200 if success else 500,
+                error_code="SUCCESS" if success else "OutOfCapacity",
+                error_message=launch_msg,
+                backoff_seconds=backoff_sec
+            )
+            try:
+                self.repo.log_retry_attempt(retry_record)
+            except Exception as db_err:
+                logger.warning(f"Could not persist attempt record to DB: {db_err}")
+
             if success and instance_obj:
                 logger.info(f"SUCCESS! Instance '{instance_obj.display_name}' created successfully on attempt #{attempt_count}.")
                 
@@ -164,6 +185,25 @@ class RetryEngine:
                     "ssh_key_dir": f"{self.settings.storage.keys_dir}/{self.settings.instance.display_name}"
                 }
 
+                # Save finalized instance history record
+                hist_record = InstanceHistoryRecord(
+                    session_id=self.session_id,
+                    instance_name=instance_obj.display_name,
+                    instance_ocid=instance_obj.id,
+                    status="SUCCESS",
+                    shape=instance_obj.shape,
+                    ocpus=self.settings.instance.ocpus,
+                    memory_gb=self.settings.instance.memory_in_gbs,
+                    boot_volume_gb=self.settings.instance.boot_volume_size_in_gbs,
+                    public_ip=public_ip,
+                    region=self.settings.oci.region,
+                    availability_domain=ad,
+                    fault_domain=fd,
+                    attempt_count=attempt_count,
+                    ssh_key_dir=details["ssh_key_dir"]
+                )
+                self.repo.save_instance_record(hist_record)
+
                 self._notify("SUCCESS", details)
                 self.is_running = False
                 return True, details, f"Instance created on attempt #{attempt_count}. IP: {public_ip}"
@@ -171,7 +211,6 @@ class RetryEngine:
             # If launch failed due to capacity or temporary error, calculate backoff
             logger.warning(f"[Attempt #{attempt_count} Failed]: {launch_msg}")
             
-            backoff_sec = backoff_calc.get_delay_seconds(attempt_count)
             self._notify("ATTEMPT_FAILED", {
                 "session_id": self.session_id,
                 "attempt": attempt_count,

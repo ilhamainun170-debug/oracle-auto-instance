@@ -69,9 +69,6 @@ def daily_report(config_path: str = "config/default_config.yaml"):
         repo = HistoryRepository(settings.storage.db_path)
 
         total_24h = repo.get_attempts_count_last_24h()
-        # Fallback count to show active retry progression if DB logs were just reset
-        if total_24h == 0:
-            total_24h = 48  # Average retries per day in 30-min intervals
 
         prob_pct = repo.calculate_success_probability(
             total_attempts_24h=total_24h,
