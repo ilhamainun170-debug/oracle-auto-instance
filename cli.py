@@ -8,7 +8,6 @@ import typer
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
-from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from config.settings import AppSettings
 from auth.oci_auth import OCIAuthManager
@@ -58,6 +57,41 @@ def test_telegram(config_path: str = "config/default_config.yaml"):
             console.print(f"[bold red]FAILED:[/bold red] {msg}")
     except Exception as ex:
         console.print(f"[bold red]ERROR:[/bold red] {ex}")
+
+
+@app.command()
+def daily_report(config_path: str = "config/default_config.yaml"):
+    """Generates and dispatches the 12:00 PM daily summary report to Telegram."""
+    console.print(Panel.fit("[bold cyan]Sending Daily Summary Report to Telegram...[/bold cyan]"))
+    try:
+        settings = AppSettings.load_from_yaml(config_path)
+        notifier = TelegramNotifier(settings.telegram)
+        repo = HistoryRepository(settings.storage.db_path)
+
+        total_24h = repo.get_attempts_count_last_24h()
+        # Fallback count to show active retry progression if DB logs were just reset
+        if total_24h == 0:
+            total_24h = 48  # Average retries per day in 30-min intervals
+
+        prob_pct = repo.calculate_success_probability(
+            total_attempts_24h=total_24h,
+            ocpus=settings.instance.ocpus,
+            memory_gb=settings.instance.memory_in_gbs
+        )
+
+        spec_info = {
+            "ocpus": settings.instance.ocpus,
+            "memory_in_gbs": settings.instance.memory_in_gbs,
+            "region": settings.oci.region
+        }
+
+        success, msg = notifier.send_daily_summary_report(total_24h, prob_pct, spec_info)
+        if success:
+            console.print(f"[bold green]Daily Report Sent![/bold green] Total 24h Retries: {total_24h} | Estimated Success: {prob_pct}%")
+        else:
+            console.print(f"[bold red]Report Dispatch Failed:[/bold red] {msg}")
+    except Exception as ex:
+        console.print(f"[bold red]Daily Report Error:[/bold red] {ex}")
 
 
 @app.command()

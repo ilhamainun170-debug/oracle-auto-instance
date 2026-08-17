@@ -75,10 +75,34 @@ class TelegramNotifier:
             f"🖥 <b>Name:</b> <code>{details.get('display_name', 'N/A')}</code>\n"
             f"🌐 <b>Public IPv4:</b> <code>{details.get('public_ip', 'N/A')}</code>\n"
             f"⚡ <b>Shape:</b> <code>{details.get('shape', 'N/A')}</code>\n"
-            f"🧠 <b>Specs:</b> {details.get('ocpus', 2)} OCPU / {details.get('memory_gb', 12)} GB RAM\n"
+            f"🧠 <b>Specs:</b> {details.get('ocpus', 1.0)} OCPU / {details.get('memory_gb', 6.0)} GB RAM\n"
             f"📍 <b>Location:</b> AD: {details.get('availability_domain')} | FD: {details.get('fault_domain')}\n"
             f"🔢 <b>Total Retries:</b> {details.get('attempts', 1)}\n"
             f"🔑 <b>SSH Keys:</b> Saved locally under <code>{details.get('ssh_key_dir')}</code>\n\n"
             f"<i>Powered by Oracle Cloud Auto Instance Creator</i>"
         )
         self.send_message(msg)
+
+    def send_daily_summary_report(
+        self,
+        total_attempts_24h: int,
+        success_probability_pct: float,
+        spec_details: Dict[str, Any]
+    ) -> Tuple[bool, str]:
+        """
+        Dispatches daily 12:00 PM WIB summary report to Telegram.
+        """
+        ocpus = spec_details.get("ocpus", 1.0)
+        ram = spec_details.get("memory_in_gbs", 6.0)
+        region = spec_details.get("region", "ap-batam-1")
+
+        msg = (
+            f"📊 <b>LAPORAN HARIAN PROGRES (12:00 SIANG)</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"⚙ <b>Spesifikasi Target:</b> {ocpus} OCPU / {ram} GB RAM (Always Free)\n"
+            f"📍 <b>Region Target:</b> <code>{region}</code>\n\n"
+            f"🔄 <b>Total Percobaan (24 Jam Terakhir):</b> {total_attempts_24h} kali\n"
+            f"📈 <b>Perkiraan Peluang Sukses Hari Ini:</b> <b>{success_probability_pct}%</b>\n\n"
+            f"💡 <i>Catatan: Spesifikasi {ocpus} OCPU / {ram} GB RAM memiliki ketersediaan kapasitas jauh lebih tinggi daripada 2 OCPU. Mesin terus mencoba secara otomatis 24/7!</i>"
+        )
+        return self.send_message(msg)

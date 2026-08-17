@@ -23,8 +23,8 @@ class OCICredentials(BaseModel):
 class InstanceSpec(BaseModel):
     display_name: str = Field(default="Oracle-Ubuntu-A1-Free", description="Instance Display Name")
     shape: str = Field(default="VM.Standard.A1.Flex", description="Compute Shape")
-    ocpus: float = Field(default=2.0, description="Number of OCPUs")
-    memory_in_gbs: float = Field(default=12.0, description="Memory in GB")
+    ocpus: float = Field(default=1.0, description="Number of OCPUs")
+    memory_in_gbs: float = Field(default=6.0, description="Memory in GB")
     boot_volume_size_in_gbs: int = Field(default=50, description="Boot volume size in GB")
     operating_system: str = Field(default="Canonical Ubuntu", description="OS Name")
     os_version: str = Field(default="24.04", description="OS Version")

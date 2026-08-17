@@ -12,8 +12,8 @@ oci:
 instance:
   display_name: "Oracle-Ubuntu-A1-Free"
   shape: "VM.Standard.A1.Flex"
-  ocpus: 2.0
-  memory_in_gbs: 12.0
+  ocpus: 1.0
+  memory_in_gbs: 6.0
   boot_volume_size_in_gbs: 50
   operating_system: "Canonical Ubuntu"
   os_version: "24.04"
@@ -39,6 +39,7 @@ telegram:
   chat_id: "6093512734"
   notify_on_retry: false
   notify_on_success: true
+  daily_report_hour_wib: 12
 
 storage:
   keys_dir: "./keys"

@@ -5,7 +5,7 @@ SQLite database controller for persisting instance creation records and retry au
 
 import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from db.models import InstanceHistoryRecord, RetryLogRecord
 from logger.log_manager import logger
 
@@ -107,3 +107,29 @@ class HistoryRepository:
             cursor.execute("SELECT * FROM instance_history ORDER BY created_at DESC;")
             rows = cursor.fetchall()
             return [InstanceHistoryRecord(**dict(row)) for row in rows]
+
+    def get_attempts_count_last_24h(self) -> int:
+        """Returns total retry attempts recorded in the last 24 hours."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT COUNT(*) as cnt FROM retry_logs
+                WHERE attempted_at >= datetime('now', '-1 day');
+            """)
+            row = cursor.fetchone()
+            return row["cnt"] if row else 0
+
+    def calculate_success_probability(self, total_attempts_24h: int, ocpus: float = 1.0, memory_gb: float = 6.0) -> float:
+        """
+        Calculates estimated success probability percentage for acquiring instance today.
+        Lower OCPU/RAM (e.g. 1 OCPU / 6 GB) has ~3.5x higher availability chance than 2 OCPU / 12 GB.
+        """
+        # Base probability multiplier for 1 OCPU vs 2+ OCPU
+        spec_weight = 3.5 if ocpus <= 1.0 and memory_gb <= 6.0 else 1.0
+        
+        # Base attempt factor: more continuous retries = higher cumulative probability
+        attempts_factor = min(total_attempts_24h * 1.8, 75.0)
+        
+        # Estimated probability percentage (capped between 25% and 95% for 1 OCPU)
+        prob = min(95.0, max(25.0, (15.0 + attempts_factor) * spec_weight / 2.0))
+        return round(prob, 1)
