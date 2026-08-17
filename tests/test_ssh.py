@@ -1,5 +1,5 @@
 """
-Unit tests for Module 5.2: SSH Key Pair Generator and Exporter.
+Unit tests for Module 5.2: SSH Key Pair Generator, Cleanup, and Exporter.
 """
 
 import os
@@ -10,8 +10,8 @@ from ssh.generator import SSHKeyGenerator
 from ssh.exporter import SSHExporter
 
 
-def test_ssh_key_generation(tmp_path):
-    """Verify 4096-bit RSA SSH key pair generation and file creation."""
+def test_ssh_key_generation_and_cleanup(tmp_path):
+    """Verify 4096-bit RSA SSH key pair generation, file creation, and cleanup on failure."""
     keys_dir = str(tmp_path / "keys")
     instance_name = "test-ubuntu-instance"
 
@@ -22,10 +22,11 @@ def test_ssh_key_generation(tmp_path):
     assert pub_content.startswith("ssh-rsa ")
     assert len(pub_content) > 100
 
-    # Test idempotency (re-using existing key pair)
-    priv_path2, pub_path2, pub_content2 = SSHKeyGenerator.generate_key_pair(instance_name, keys_dir=keys_dir)
-    assert priv_path == priv_path2
-    assert pub_content == pub_content2
+    # Test auto cleanup on failed attempt
+    SSHKeyGenerator.cleanup_key_pair(instance_name, keys_dir=keys_dir)
+    assert not Path(priv_path).is_file()
+    assert not Path(pub_path).is_file()
+    assert not (tmp_path / "keys" / instance_name).exists()
 
 
 def test_ssh_zip_exporter(tmp_path):

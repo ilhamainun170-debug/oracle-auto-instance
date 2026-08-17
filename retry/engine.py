@@ -1,6 +1,7 @@
 """
 Master Retry Engine Module.
-Coordinates non-blocking instance creation retry loops, AD/FD rotation, and backoff wait timers.
+Coordinates non-blocking instance creation retry loops, AD/FD rotation, backoff wait timers,
+and SSH key lifecycle (auto-delete on failed attempt, auto-upload to Telegram on success).
 """
 
 import time
@@ -19,7 +20,7 @@ from logger.log_manager import logger
 
 
 class RetryEngine:
-    """Master controller managing auto instance retry loops."""
+    """Master controller managing auto instance retry loops and SSH key lifecycles."""
 
     def __init__(
         self,
@@ -79,13 +80,7 @@ class RetryEngine:
             self.is_running = False
             return False, None, msg
 
-        # 2. Generate / Load SSH Key Pair
-        ssh_priv, ssh_pub, ssh_pub_content = SSHKeyGenerator.generate_key_pair(
-            self.settings.instance.display_name,
-            keys_dir=self.settings.storage.keys_dir
-        )
-
-        # 3. Resolve Availability & Fault Domains
+        # 2. Resolve Availability & Fault Domains
         compute_service = InstanceService(self.auth_manager, self.settings.oci.compartment_ocid)
         try:
             ads = compute_service.list_availability_domains()
@@ -116,6 +111,12 @@ class RetryEngine:
                 return False, None, msg
 
             ad, fd = rotator.get_next_domain_pair()
+
+            # 3. Generate Fresh RSA 4096 Key Pair for this attempt
+            ssh_priv, ssh_pub, ssh_pub_content = SSHKeyGenerator.generate_key_pair(
+                self.settings.instance.display_name,
+                keys_dir=self.settings.storage.keys_dir
+            )
 
             logger.info(
                 f"[Attempt #{attempt_count}] Requesting launch in AD '{ad}', FD '{fd}'..."
@@ -182,6 +183,7 @@ class RetryEngine:
                     "availability_domain": ad,
                     "fault_domain": fd,
                     "attempts": attempt_count,
+                    "keys_base_dir": self.settings.storage.keys_dir,
                     "ssh_key_dir": f"{self.settings.storage.keys_dir}/{self.settings.instance.display_name}"
                 }
 
@@ -208,9 +210,13 @@ class RetryEngine:
                 self.is_running = False
                 return True, details, f"Instance created on attempt #{attempt_count}. IP: {public_ip}"
 
-            # If launch failed due to capacity or temporary error, calculate backoff
-            logger.warning(f"[Attempt #{attempt_count} Failed]: {launch_msg}")
-            
+            # IF ATTEMPT FAILED: Automatically delete/clean up failed attempt SSH keys!
+            logger.warning(f"[Attempt #{attempt_count} Failed]: {launch_msg}. Auto-deleting failed attempt SSH keys...")
+            SSHKeyGenerator.cleanup_key_pair(
+                self.settings.instance.display_name,
+                keys_dir=self.settings.storage.keys_dir
+            )
+
             self._notify("ATTEMPT_FAILED", {
                 "session_id": self.session_id,
                 "attempt": attempt_count,
