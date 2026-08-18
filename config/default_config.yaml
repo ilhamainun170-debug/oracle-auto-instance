@@ -37,7 +37,7 @@ telegram:
   enabled: true
   bot_token: "8949073330:AAEJJPxfxOg4JvFggXZ6OXHlxIw63VSnWXQ"
   chat_id: "6093512734"
-  notify_on_retry: false
+  notify_on_retry: true
   notify_on_success: true
   daily_report_hour_wib: 12
 

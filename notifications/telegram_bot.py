@@ -1,6 +1,6 @@
 """
 Telegram Notification Subsystem.
-Dispatches real-time alerts and document attachments (SSH Keys) via Telegram Bot API.
+Dispatches real-time alerts, retry heartbeats, and document attachments (SSH Keys) via Telegram Bot API.
 """
 
 import os
@@ -122,11 +122,13 @@ class TelegramNotifier:
         if not self.config.notify_on_retry:
             return
         msg = (
-            f"🚀 <b>Oracle Cloud Auto Instance Creator</b>\n\n"
-            f"<b>Status:</b> Provisioning Retry Started\n"
-            f"<b>Session ID:</b> <code>{session_id}</code>\n"
-            f"<b>Instance Name:</b> <code>{instance_name}</code>\n"
-            f"<b>Region:</b> <code>{region}</code>"
+            f"🔄 <b>PENCARIAN KAPASITAS ORACLE DIMULAI</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🆔 <b>Session ID:</b> <code>{session_id}</code>\n"
+            f"🖥 <b>Instance:</b> <code>{instance_name}</code>\n"
+            f"📍 <b>Region:</b> <code>{region}</code>\n"
+            f"⚙ <b>Spec:</b> 1 OCPU / 6 GB RAM (Always Free)\n\n"
+            f"<i>Mesin sedang aktif mencoba membuat instance...</i>"
         )
         self.send_message(msg)
 
