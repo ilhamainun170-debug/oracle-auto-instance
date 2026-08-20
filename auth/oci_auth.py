@@ -3,6 +3,7 @@ OCI Authentication and Client Initialization Module.
 Provides config builder and identity validation tools for Oracle Cloud Infrastructure.
 """
 
+import os
 from typing import Dict, Any, Tuple
 import oci
 from config.settings import OCICredentials
@@ -17,19 +18,33 @@ class OCIAuthManager:
 
     def build_config_dict(self) -> Dict[str, Any]:
         """Builds standard dictionary expected by OCI SDK clients."""
+        # Allow environment variable overrides (useful for GitHub Actions & CI)
+        user_ocid = os.environ.get("OCI_USER_OCID") or self.credentials.user_ocid
+        tenancy_ocid = os.environ.get("OCI_TENANCY_OCID") or self.credentials.tenancy_ocid
+        fingerprint = os.environ.get("OCI_FINGERPRINT") or self.credentials.fingerprint
+        region = os.environ.get("OCI_REGION") or self.credentials.region
+
         config = {
-            "user": self.credentials.user_ocid,
-            "fingerprint": self.credentials.fingerprint,
-            "tenancy": self.credentials.tenancy_ocid,
-            "region": self.credentials.region,
+            "user": user_ocid,
+            "fingerprint": fingerprint,
+            "tenancy": tenancy_ocid,
+            "region": region,
         }
 
-        if self.credentials.key_content:
-            config["key_content"] = self.credentials.key_content.get_secret_value()
-        elif self.credentials.key_file_path:
+        # Check key content from env var or credentials model first
+        env_key_content = os.environ.get("OCI_KEY_CONTENT")
+        model_key_content = self.credentials.key_content.get_secret_value() if self.credentials.key_content else ""
+
+        if env_key_content and "-----BEGIN" in env_key_content:
+            config["key_content"] = env_key_content
+        elif model_key_content and "-----BEGIN" in model_key_content:
+            config["key_content"] = model_key_content
+        elif self.credentials.key_file_path and os.path.exists(self.credentials.key_file_path):
             config["key_file"] = self.credentials.key_file_path
+        elif os.path.exists("./oci_api_key.pem"):
+            config["key_file"] = "./oci_api_key.pem"
         else:
-            raise ValueError("Either key_file_path or key_content must be provided in OCICredentials.")
+            raise ValueError("OCI API Private Key not found. Provide OCI_KEY_CONTENT or valid key_file_path.")
 
         return config
 
@@ -43,10 +58,11 @@ class OCIAuthManager:
             oci.config.validate_config(config)
             
             identity_client = oci.identity.IdentityClient(config)
-            tenancy_response = identity_client.get_tenancy(self.credentials.tenancy_ocid)
+            tenancy_ocid = config["tenancy"]
+            tenancy_response = identity_client.get_tenancy(tenancy_ocid)
             
             tenancy_name = tenancy_response.data.name
-            logger.info(f"OCI Authentication Successful. Tenancy Name: '{tenancy_name}', Region: '{self.credentials.region}'")
+            logger.info(f"OCI Authentication Successful. Tenancy Name: '{tenancy_name}', Region: '{config['region']}'")
             return True, f"Successfully authenticated to tenancy '{tenancy_name}'."
         except oci.exceptions.ServiceError as se:
             err_msg = f"OCI Service Error ({se.status}): {se.message}"

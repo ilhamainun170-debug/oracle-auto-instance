@@ -23,6 +23,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Create OCI API Key File
+        env:
+          KEY_DATA: ${{ secrets.OCI_KEY_CONTENT }}
+        run: |
+          python -c "import os; open('oci_api_key.pem', 'w').write(os.environ.get('KEY_DATA', ''))"
+          chmod 600 oci_api_key.pem
+
       - name: Send Daily Summary Report to Telegram
         env:
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
@@ -30,6 +37,8 @@ jobs:
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_KEY_CONTENT: ${{ secrets.OCI_KEY_CONTENT }}
+          OCI_KEY_FILE_PATH: ./oci_api_key.pem
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
