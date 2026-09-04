@@ -1,9 +1,9 @@
-name: Daily 12:00 PM Telegram Summary Report
+name: Daily 12:00 PM Telegram Summary Report (PAUSED)
 
 on:
-  schedule:
-    - cron: '0 5 * * *'   # 05:00 UTC = 12:00 PM WIB (Siang)
-  workflow_dispatch:      # Allows manual trigger anytime
+  # schedule:
+  #   - cron: '0 5 * * *'   # Paused by user request
+  workflow_dispatch:      # Manual trigger only
 
 jobs:
   send-daily-report:
