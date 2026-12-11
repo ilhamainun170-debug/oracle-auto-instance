@@ -224,6 +224,13 @@ class RetryEngine:
                 "backoff_sec": backoff_sec
             })
 
+            if max_retries > 0 and attempt_count >= max_retries:
+                msg = f"Maximum retry limit ({max_retries}) reached without success."
+                logger.info(msg)
+                self._notify("FAILED", {"session_id": self.session_id, "error": msg})
+                self.is_running = False
+                return False, None, msg
+
             # Sleep in 1-second intervals to allow fast cancellation responsiveness
             sleep_elapsed = 0
             while sleep_elapsed < backoff_sec and not self.stop_requested:

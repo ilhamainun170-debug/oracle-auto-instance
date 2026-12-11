@@ -4,8 +4,9 @@ Dispatches real-time alerts, retry heartbeats, and document attachments (SSH Key
 """
 
 import os
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Optional, Tuple
 import requests
 from config.settings import TelegramConfig
 from ssh.exporter import SSHExporter
@@ -159,22 +160,40 @@ class TelegramNotifier:
         self,
         total_attempts_24h: int,
         success_probability_pct: float,
-        spec_details: Dict[str, Any]
+        spec_details: Dict[str, Any],
+        total_attempts_all: Optional[int] = None,
+        report_label: Optional[str] = None
     ) -> Tuple[bool, str]:
         """
-        Dispatches daily 12:00 PM WIB summary report to Telegram.
+        Dispatches scheduled summary report (06:00 & 12:00 WIB) to Telegram.
         """
         ocpus = spec_details.get("ocpus", 1.0)
         ram = spec_details.get("memory_in_gbs", 6.0)
         region = spec_details.get("region", "ap-batam-1")
 
+        if not report_label:
+            now_wib = datetime.now(timezone(timedelta(hours=7)))
+            if now_wib.hour == 6:
+                report_label = "06:00 PAGI WIB"
+            elif now_wib.hour == 12:
+                report_label = "12:00 SIANG WIB"
+            else:
+                report_label = now_wib.strftime("%H:%M WIB")
+
+        total_all_line = (
+            f"📌 <b>Total Seluruh Percobaan:</b> {total_attempts_all} kali\n"
+            if total_attempts_all is not None
+            else ""
+        )
+
         msg = (
-            f"📊 <b>LAPORAN HARIAN PROGRES (12:00 SIANG)</b>\n"
+            f"📊 <b>LAPORAN PROGRES ({report_label})</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"⚙ <b>Spesifikasi Target:</b> {ocpus} OCPU / {ram} GB RAM (Always Free)\n"
             f"📍 <b>Region Target:</b> <code>{region}</code>\n\n"
-            f"🔄 <b>Total Percobaan (24 Jam Terakhir):</b> {total_attempts_24h} kali\n"
+            f"🔄 <b>Percobaan (24 Jam Terakhir):</b> {total_attempts_24h} kali\n"
+            f"{total_all_line}"
             f"📈 <b>Perkiraan Peluang Sukses Hari Ini:</b> <b>{success_probability_pct}%</b>\n\n"
-            f"💡 <i>Catatan: Spesifikasi {ocpus} OCPU / {ram} GB RAM memiliki ketersediaan kapasitas jauh lebih tinggi daripada 2 OCPU. Mesin terus mencoba secara otomatis 24/7!</i>"
+            f"💡 <i>Catatan: Spesifikasi {ocpus} OCPU / {ram} GB RAM memiliki ketersediaan kapasitas jauh lebih tinggi daripada 2 OCPU. Mesin terus mencoba secara otomatis!</i>"
         )
         return self.send_message(msg)

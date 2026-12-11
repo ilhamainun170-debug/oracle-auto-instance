@@ -7,15 +7,19 @@ import os
 import pytest
 from pathlib import Path
 
+from datetime import datetime
+from unittest.mock import MagicMock
+
 from config.settings import AppSettings
 from auth.oci_auth import OCIAuthManager
 from compute.cost_protector import CostProtector
 from ssh.generator import SSHKeyGenerator
 from ssh.exporter import SSHExporter
 from db.history_repository import HistoryRepository
-from db.models import InstanceHistoryRecord
+from db.models import InstanceHistoryRecord, RetryLogRecord
 from utils.exporter import HistoryExporter
 from notifications.telegram_bot import TelegramNotifier
+from notifications.report_scheduler import DailyReportScheduler, WIB_TZ
 
 
 def test_full_offline_pipeline(tmp_path):
@@ -85,3 +89,45 @@ def test_telegram_notifier_mock():
     
     assert notifier.bot_token == "8949073330:AAEJJPxfxOg4JvFggXZ6OXHlxIw63VSnWXQ"
     assert notifier.chat_id == "6093512734"
+
+
+def test_scheduled_wib_report_06_and_12(tmp_path):
+    """Verify 06:00 and 12:00 WIB report scheduler triggers once per slot and includes attempt totals."""
+    settings = AppSettings.load_from_yaml("config/default_config.yaml")
+    db_path = str(tmp_path / "sched_test.db")
+    repo = HistoryRepository(db_path)
+    repo.log_retry_attempt(RetryLogRecord(
+        session_id="s1",
+        attempt_number=1,
+        availability_domain="AD-1",
+        fault_domain="FD-1",
+        status_code=500,
+        error_code="OutOfCapacity",
+        error_message="Out of host capacity",
+        backoff_seconds=900,
+    ))
+    assert repo.get_total_attempts_count() == 1
+
+    notifier = TelegramNotifier(settings.telegram)
+    notifier.send_message = MagicMock(return_value=(True, "ok"))
+
+    scheduler = DailyReportScheduler(settings, notifier, db_path)
+
+    # 06:00 WIB triggers once
+    t_0600 = datetime(2026, 12, 11, 6, 1, tzinfo=WIB_TZ)
+    assert scheduler.check_and_dispatch(t_0600) is True
+    assert scheduler.check_and_dispatch(t_0600) is False
+
+    # 09:00 WIB does not trigger
+    assert scheduler.check_and_dispatch(datetime(2026, 12, 11, 9, 0, tzinfo=WIB_TZ)) is False
+
+    # 12:00 WIB triggers once
+    t_1200 = datetime(2026, 12, 11, 12, 0, tzinfo=WIB_TZ)
+    assert scheduler.check_and_dispatch(t_1200) is True
+    assert scheduler.check_and_dispatch(t_1200) is False
+
+    assert notifier.send_message.call_count == 2
+    sent_texts = [call.args[0] for call in notifier.send_message.call_args_list]
+    assert "06:00 PAGI WIB" in sent_texts[0]
+    assert "12:00 SIANG WIB" in sent_texts[1]
+    assert "Total Seluruh Percobaan:</b> 1 kali" in sent_texts[0]

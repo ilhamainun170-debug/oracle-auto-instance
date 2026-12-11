@@ -1,13 +1,14 @@
-name: Daily 12:00 PM Telegram Summary Report (PAUSED)
+name: Scheduled 06:00 & 12:00 WIB Telegram Summary Report
 
 on:
-  # schedule:
-  #   - cron: '0 5 * * *'   # Paused by user request
-  workflow_dispatch:      # Manual trigger only
+  schedule:
+    - cron: '0 5,23 * * *' # 05:00 UTC (12:00 WIB) & 23:00 UTC (06:00 WIB)
+  workflow_dispatch:       # Manual trigger only
 
 jobs:
   send-daily-report:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout Repository
@@ -23,6 +24,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Restore Retry History DB
+        uses: actions/cache/restore@v4
+        with:
+          path: history.db
+          key: history-db-report-${{ github.run_id }}
+          restore-keys: |
+            history-db-
+
       - name: Create OCI API Key File
         env:
           KEY_DATA: ${{ secrets.OCI_KEY_CONTENT }}
@@ -30,7 +39,7 @@ jobs:
           python -c "import os; open('oci_api_key.pem', 'w').write(os.environ.get('KEY_DATA', ''))"
           chmod 600 oci_api_key.pem
 
-      - name: Send Daily Summary Report to Telegram
+      - name: Send Summary Report to Telegram
         env:
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}

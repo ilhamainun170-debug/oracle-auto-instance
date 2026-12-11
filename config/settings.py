@@ -81,6 +81,7 @@ class TelegramConfig(BaseModel):
     chat_id: str = Field(default="6093512734")
     notify_on_retry: bool = Field(default=False)
     notify_on_success: bool = Field(default=True)
+    daily_report_hours_wib: List[int] = Field(default_factory=lambda: [6, 12])
 
 
 class StorageConfig(BaseModel):

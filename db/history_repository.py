@@ -119,6 +119,14 @@ class HistoryRepository:
             row = cursor.fetchone()
             return row["cnt"] if row else 0
 
+    def get_total_attempts_count(self) -> int:
+        """Returns total retry attempts recorded across all sessions."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) as cnt FROM retry_logs;")
+            row = cursor.fetchone()
+            return row["cnt"] if row else 0
+
     def calculate_success_probability(self, total_attempts_24h: int, ocpus: float = 1.0, memory_gb: float = 6.0) -> float:
         """
         Calculates estimated success probability percentage for acquiring instance today.

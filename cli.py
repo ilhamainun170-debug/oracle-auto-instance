@@ -4,6 +4,7 @@ Built with Typer and Rich for elegant terminal execution.
 """
 
 import sys
+from typing import Optional
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -14,6 +15,7 @@ from auth.oci_auth import OCIAuthManager
 from logger.log_manager import setup_logger, logger
 from retry.engine import RetryEngine
 from notifications.telegram_bot import TelegramNotifier
+from notifications.report_scheduler import DailyReportScheduler, dispatch_summary_report
 from db.history_repository import HistoryRepository
 from utils.exporter import HistoryExporter
 
@@ -61,30 +63,19 @@ def test_telegram(config_path: str = "config/default_config.yaml"):
 
 @app.command()
 def daily_report(config_path: str = "config/default_config.yaml"):
-    """Generates and dispatches the 12:00 PM daily summary report to Telegram."""
-    console.print(Panel.fit("[bold cyan]Sending Daily Summary Report to Telegram...[/bold cyan]"))
+    """Generates and dispatches the scheduled (06:00 / 12:00 WIB) summary report to Telegram."""
+    console.print(Panel.fit("[bold cyan]Sending Summary Report to Telegram...[/bold cyan]"))
     try:
         settings = AppSettings.load_from_yaml(config_path)
         notifier = TelegramNotifier(settings.telegram)
         repo = HistoryRepository(settings.storage.db_path)
 
-        total_24h = repo.get_attempts_count_last_24h()
-
-        prob_pct = repo.calculate_success_probability(
-            total_attempts_24h=total_24h,
-            ocpus=settings.instance.ocpus,
-            memory_gb=settings.instance.memory_in_gbs
-        )
-
-        spec_info = {
-            "ocpus": settings.instance.ocpus,
-            "memory_in_gbs": settings.instance.memory_in_gbs,
-            "region": settings.oci.region
-        }
-
-        success, msg = notifier.send_daily_summary_report(total_24h, prob_pct, spec_info)
+        success, msg, total_24h, total_all, prob_pct = dispatch_summary_report(settings, notifier, repo)
         if success:
-            console.print(f"[bold green]Daily Report Sent![/bold green] Total 24h Retries: {total_24h} | Estimated Success: {prob_pct}%")
+            console.print(
+                f"[bold green]Report Sent![/bold green] "
+                f"24h Retries: {total_24h} | Total Retries: {total_all} | Estimated Success: {prob_pct}%"
+            )
         else:
             console.print(f"[bold red]Report Dispatch Failed:[/bold red] {msg}")
     except Exception as ex:
@@ -95,7 +86,9 @@ def daily_report(config_path: str = "config/default_config.yaml"):
 def create(
     config_path: str = "config/default_config.yaml",
     always_free: bool = True,
-    infinite: bool = True
+    infinite: bool = True,
+    max_retries: Optional[int] = typer.Option(None, help="Override maximum retry attempts (0 = infinite)"),
+    start_alert: bool = typer.Option(True, help="Send Telegram notification when provisioning starts"),
 ):
     """Launches the automatic instance creation retry engine."""
     setup_logger()
@@ -105,7 +98,9 @@ def create(
         settings = AppSettings.load_from_yaml(config_path)
         if not always_free:
             settings.instance.always_free_mode = False
-        if infinite:
+        if max_retries is not None:
+            settings.retry.max_retries = max_retries
+        elif infinite:
             settings.retry.max_retries = 0
 
         auth = OCIAuthManager(settings.oci)
@@ -122,9 +117,17 @@ def create(
                 notifier.notify_creation_success(data)
 
         engine = RetryEngine(settings, auth, on_status_update=on_update)
-        notifier.notify_creation_started(engine.session_id, settings.instance.display_name, settings.oci.region)
+        report_scheduler = DailyReportScheduler(settings, notifier, settings.storage.db_path)
+        if settings.retry.max_retries == 0:
+            report_scheduler.start()
+        if start_alert:
+            notifier.notify_creation_started(engine.session_id, settings.instance.display_name, settings.oci.region)
 
-        success, details, msg = engine.execute_provisioning_loop()
+        try:
+            success, details, msg = engine.execute_provisioning_loop()
+        finally:
+            report_scheduler.stop()
+
         if success:
             console.print(f"[bold green]Instance Provisioned Successfully![/bold green]")
         else:

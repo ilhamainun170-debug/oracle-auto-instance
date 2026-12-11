@@ -4,7 +4,7 @@ oci:
   user_ocid: "ocid1.user.oc1..aaaaaaaapf6ftvyhymvzkbtc6k32kjpaden6n5mb43hvy5fh76eebb4zwajq"
   tenancy_ocid: "ocid1.tenancy.oc1..aaaaaaaamskmvermzaohas3lpdwvdp4uxpps2qdfdgb3fwovsmxoz3hnteba"
   compartment_ocid: "ocid1.tenancy.oc1..aaaaaaaamskmvermzaohas3lpdwvdp4uxpps2qdfdgb3fwovsmxoz3hnteba"
-  fingerprint: "9e:49:8e:5c:3a:fc:e0:8c:fa:bf:1a:52:d8:05:4e:0e"
+  fingerprint: "81:19:f1:ea:ef:cc:00:f9:ea:6a:b0:f4:28:24:2a:bf"
   region: "ap-batam-1"
   key_file_path: "./oci_api_key.pem"
   key_content: ""
@@ -39,7 +39,7 @@ telegram:
   chat_id: "6093512734"
   notify_on_retry: true
   notify_on_success: true
-  daily_report_hour_wib: 12
+  daily_report_hours_wib: [6, 12]
 
 storage:
   keys_dir: "./keys"

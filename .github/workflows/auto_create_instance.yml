@@ -1,13 +1,14 @@
-name: Oracle Cloud Auto Instance Creator 24/7 (PAUSED)
+name: Oracle Cloud Auto Instance Creator 24/7
 
 on:
-  # schedule:
-  #   - cron: '*/20 * * * *'  # Paused by user request
-  workflow_dispatch:        # Manual trigger only
+  schedule:
+    - cron: '*/20 * * * *'  # Runs every 20 minutes
+  workflow_dispatch:        # Allows manual trigger anytime from Actions tab
 
 jobs:
   provision-instance:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout Repository
@@ -22,6 +23,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Restore Retry History DB
+        uses: actions/cache/restore@v4
+        with:
+          path: history.db
+          key: history-db-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            history-db-
 
       - name: Create OCI API Key File
         env:
@@ -42,4 +51,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python cli.py create --always-free --infinite
+          python cli.py create --always-free --no-infinite --max-retries 1 --no-start-alert
+
+      - name: Save Retry History DB
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: history.db
+          key: history-db-${{ github.run_id }}-${{ github.run_attempt }}
