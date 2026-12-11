@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 from config.settings import AppSettings, OCICredentials, InstanceSpec, NetworkConfig
 from logger.log_manager import redact_secrets
-from auth.oci_auth import OCIAuthManager
+from auth.oci_auth import OCIAuthManager, normalize_pem_content
 
 
 def test_load_default_config():
@@ -77,3 +77,38 @@ def test_oci_auth_manager_config_dict():
     assert cfg["user"] == "ocid1.user.oc1..testuser"
     assert cfg["region"] == "ap-batam-1"
     assert cfg["key_file"] == "./oci_api_key.pem"
+
+
+def test_normalize_pem_content_and_env_override(monkeypatch, tmp_path):
+    """Verify OCIAuthManager normalizes escaped newlines/quotes in OCI_KEY_CONTENT and rejects empty files."""
+    sample_pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCtest\n-----END PRIVATE KEY-----\nOCI_API_KEY"
+    mangled = '"' + sample_pem.replace("\n", "\\n") + '"'
+    normalized = normalize_pem_content(mangled)
+    assert normalized.startswith("-----BEGIN PRIVATE KEY-----\n")
+    assert normalized.endswith("-----END PRIVATE KEY-----\n")
+    assert "OCI_API_KEY" not in normalized
+
+    monkeypatch.setenv("OCI_KEY_CONTENT", mangled)
+    creds = OCICredentials(
+        user_ocid="ocid1.user.oc1..testuser",
+        tenancy_ocid="ocid1.tenancy.oc1..testtenancy",
+        compartment_ocid="ocid1.tenancy.oc1..testcompartment",
+        fingerprint="81:19:f1:ea:ef:cc:00:f9:ea:6a:b0:f4:28:24:2a:bf",
+        region="ap-batam-1",
+    )
+    cfg = OCIAuthManager(creds).build_config_dict()
+    assert cfg["key_content"] == normalized
+
+    monkeypatch.delenv("OCI_KEY_CONTENT", raising=False)
+    empty_pem = tmp_path / "empty.pem"
+    empty_pem.write_text("", encoding="utf-8")
+    creds_empty = OCICredentials(
+        user_ocid="ocid1.user.oc1..testuser",
+        tenancy_ocid="ocid1.tenancy.oc1..testtenancy",
+        compartment_ocid="ocid1.tenancy.oc1..testcompartment",
+        fingerprint="81:19:f1:ea:ef:cc:00:f9:ea:6a:b0:f4:28:24:2a:bf",
+        region="ap-batam-1",
+        key_file_path=str(empty_pem),
+    )
+    cfg_fallback = OCIAuthManager(creds_empty).build_config_dict()
+    assert cfg_fallback["key_file"] == "./oci_api_key.pem"

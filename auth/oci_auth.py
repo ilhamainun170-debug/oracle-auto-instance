@@ -4,10 +4,35 @@ Provides config builder and identity validation tools for Oracle Cloud Infrastru
 """
 
 import os
+import re
 from typing import Dict, Any, Tuple
 import oci
 from config.settings import OCICredentials
 from logger.log_manager import logger
+
+_PEM_BLOCK_RE = re.compile(
+    r"(-----BEGIN [A-Z0-9 ]+-----)\s*(.*?)\s*(-----END [A-Z0-9 ]+-----)",
+    re.DOTALL,
+)
+
+
+def normalize_pem_content(raw: str) -> str:
+    """Normalizes PEM private key text from env vars or secrets (handles escaped newlines, CRLF, quotes)."""
+    cleaned = raw.strip()
+    if (cleaned.startswith('"') and cleaned.endswith('"')) or (
+        cleaned.startswith("'") and cleaned.endswith("'")
+    ):
+        cleaned = cleaned[1:-1].strip()
+    cleaned = cleaned.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+
+    match = _PEM_BLOCK_RE.search(cleaned)
+    if not match:
+        return cleaned
+
+    header, body, footer = match.groups()
+    b64 = re.sub(r"\s+", "", body)
+    wrapped = "\n".join(b64[i : i + 64] for i in range(0, len(b64), 64))
+    return f"{header}\n{wrapped}\n{footer}\n"
 
 
 class OCIAuthManager:
@@ -35,16 +60,25 @@ class OCIAuthManager:
         env_key_content = os.environ.get("OCI_KEY_CONTENT")
         model_key_content = self.credentials.key_content.get_secret_value() if self.credentials.key_content else ""
 
-        if env_key_content and "-----BEGIN" in env_key_content:
-            config["key_content"] = env_key_content
+        if env_key_content and env_key_content.strip():
+            normalized = normalize_pem_content(env_key_content)
+            if "-----BEGIN" not in normalized or "-----END" not in normalized:
+                raise ValueError(
+                    "OCI_KEY_CONTENT is set but invalid: missing '-----BEGIN ... PRIVATE KEY-----' / '-----END ...-----' markers."
+                )
+            config["key_content"] = normalized
         elif model_key_content and "-----BEGIN" in model_key_content:
-            config["key_content"] = model_key_content
-        elif self.credentials.key_file_path and os.path.exists(self.credentials.key_file_path):
+            config["key_content"] = normalize_pem_content(model_key_content)
+        elif (
+            self.credentials.key_file_path
+            and os.path.exists(self.credentials.key_file_path)
+            and os.path.getsize(self.credentials.key_file_path) > 0
+        ):
             config["key_file"] = self.credentials.key_file_path
-        elif os.path.exists("./oci_api_key.pem"):
+        elif os.path.exists("./oci_api_key.pem") and os.path.getsize("./oci_api_key.pem") > 0:
             config["key_file"] = "./oci_api_key.pem"
         else:
-            raise ValueError("OCI API Private Key not found. Provide OCI_KEY_CONTENT or valid key_file_path.")
+            raise ValueError("OCI API Private Key not found or empty. Provide OCI_KEY_CONTENT or valid key_file_path.")
 
         return config
 

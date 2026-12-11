@@ -36,7 +36,7 @@ jobs:
         env:
           KEY_DATA: ${{ secrets.OCI_KEY_CONTENT }}
         run: |
-          python -c "import os; open('oci_api_key.pem', 'w').write(os.environ.get('KEY_DATA', ''))"
+          python -c "import os, sys; from auth.oci_auth import normalize_pem_content; raw = os.environ.get('KEY_DATA', ''); norm = normalize_pem_content(raw); sys.exit('ERROR: GitHub Secret OCI_KEY_CONTENT is empty or invalid PEM!') if '-----BEGIN' not in norm or '-----END' not in norm else open('oci_api_key.pem', 'w').write(norm)"
           chmod 600 oci_api_key.pem
 
       - name: Send Summary Report to Telegram
