@@ -1,27 +1,29 @@
 """
 Retry Interval & Backoff Strategy Module.
-Calculates wait times between creation attempts strictly within 15-20 minutes.
+Calculates wait times between creation attempts from RetryConfig presets (default: 1 minute).
 """
 
-import random
-from typing import List
 from config.settings import RetryConfig
 from logger.log_manager import logger
 
 
 class BackoffCalculator:
-    """Calculates delay duration (in seconds) between retries (strictly 15 to 20 minutes)."""
+    """Calculates delay duration (in seconds) between creation attempts."""
 
     def __init__(self, retry_config: RetryConfig):
         self.retry_config = retry_config
 
     def get_delay_seconds(self, attempt_count: int) -> int:
         """
-        Calculates delay in seconds strictly between 15 and 20 minutes (900s - 1200s).
-        Uses random jitter within 15-20 minutes to prevent API rate limiting.
+        Calculates delay in seconds from presets_minutes (defaults to 60s / 1 minute).
         """
-        # 15 minutes = 900 seconds, 20 minutes = 1200 seconds
-        delay = random.randint(900, 1200)
+        presets = self.retry_config.presets_minutes or [1]
+        if self.retry_config.use_exponential_backoff:
+            idx = min(max(attempt_count - 1, 0), len(presets) - 1)
+            minutes = presets[idx]
+        else:
+            minutes = presets[0]
 
-        logger.info(f"Retry Backoff Calculator: Next attempt in {delay} seconds ({delay / 60:.1f} minutes).")
+        delay = max(1, int(minutes * 60))
+        logger.info(f"Retry Backoff Calculator: Next attempt in {delay} seconds ({delay / 60:.1f} minute(s)).")
         return delay

@@ -2,13 +2,17 @@ name: Oracle Cloud Auto Instance Creator 24/7
 
 on:
   schedule:
-    - cron: '*/20 * * * *'  # Runs every 20 minutes
+    - cron: '*/20 * * * *'  # Triggers new 1-minute retry batch every 20 minutes
   workflow_dispatch:        # Allows manual trigger anytime from Actions tab
+
+concurrency:
+  group: oracle-auto-instance-provisioner
+  cancel-in-progress: false
 
 jobs:
   provision-instance:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout Repository
@@ -51,7 +55,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python cli.py create --always-free --no-infinite --max-retries 1 --no-start-alert
+          python cli.py create --always-free --no-infinite --max-retries 15 --no-start-alert
 
       - name: Save Retry History DB
         if: always()

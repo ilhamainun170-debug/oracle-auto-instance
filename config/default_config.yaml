@@ -27,11 +27,12 @@ network:
   enable_ipv6: false
 
 retry:
-  presets_minutes: [15, 16, 17, 18, 19, 20]
+  presets_minutes: [1]
   use_exponential_backoff: false
   max_retries: 0
   rotate_ad: true
   rotate_fd: true
+  continue_after_success: true
 
 telegram:
   enabled: true

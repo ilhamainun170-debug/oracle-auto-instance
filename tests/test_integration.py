@@ -8,7 +8,8 @@ import pytest
 from pathlib import Path
 
 from datetime import datetime
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from config.settings import AppSettings
 from auth.oci_auth import OCIAuthManager
@@ -20,6 +21,8 @@ from db.models import InstanceHistoryRecord, RetryLogRecord
 from utils.exporter import HistoryExporter
 from notifications.telegram_bot import TelegramNotifier
 from notifications.report_scheduler import DailyReportScheduler, WIB_TZ
+from retry.backoff import BackoffCalculator
+from retry.engine import RetryEngine
 
 
 def test_full_offline_pipeline(tmp_path):
@@ -131,3 +134,49 @@ def test_scheduled_wib_report_06_and_12(tmp_path):
     assert "06:00 PAGI WIB" in sent_texts[0]
     assert "12:00 SIANG WIB" in sent_texts[1]
     assert "Total Seluruh Percobaan:</b> 1 kali" in sent_texts[0]
+
+
+def test_one_minute_backoff_and_continue_after_success(tmp_path):
+    """Verify 60s delay and loop continuation after both success and failure."""
+    settings = AppSettings.load_from_yaml("config/default_config.yaml")
+    settings.storage.db_path = str(tmp_path / "loop_test.db")
+    settings.storage.keys_dir = str(tmp_path / "keys")
+    settings.retry.max_retries = 2
+
+    calc = BackoffCalculator(settings.retry)
+    assert calc.get_delay_seconds(1) == 60
+    assert calc.get_delay_seconds(5) == 60
+
+    fake_instance = SimpleNamespace(
+        id="ocid1.instance.oc1..fake",
+        display_name=settings.instance.display_name,
+        shape=settings.instance.shape,
+    )
+    launch_results = [
+        (True, fake_instance, "Instance created"),
+        (False, None, "ServiceError (500 - InternalError): Out of host capacity."),
+    ]
+    events = []
+    sleep_calls = []
+
+    auth = OCIAuthManager(settings.oci)
+    engine = RetryEngine(settings, auth, on_status_update=lambda ev, data: events.append(ev))
+    engine._sleep_with_countdown = lambda sec: sleep_calls.append(sec)
+
+    with patch("retry.engine.NetworkProvisioner") as mock_net, patch("retry.engine.InstanceService") as mock_svc:
+        mock_net.return_value.get_or_create_network.return_value = "ocid1.subnet.oc1..fake"
+        svc_inst = mock_svc.return_value
+        svc_inst.list_availability_domains.return_value = ["AD-1"]
+        svc_inst.launch_instance.side_effect = launch_results
+        svc_inst.compute_client.list_vnic_attachments.return_value.data = []
+
+        success, details, _ = engine.execute_provisioning_loop()
+
+    assert success is True
+    assert details["attempts"] == 1
+    assert sleep_calls == [60]
+    assert "SUCCESS" in events
+    assert "ATTEMPT_FAILED" in events
+    saved_dirs = list((tmp_path / "keys" / "saved").iterdir())
+    assert len(saved_dirs) == 1
+    assert (saved_dirs[0] / "id_rsa").is_file()

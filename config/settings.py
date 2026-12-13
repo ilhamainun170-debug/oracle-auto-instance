@@ -68,11 +68,12 @@ class NetworkConfig(BaseModel):
 
 
 class RetryConfig(BaseModel):
-    presets_minutes: List[int] = Field(default_factory=lambda: [1, 2, 5, 10, 15, 30])
-    use_exponential_backoff: bool = Field(default=True)
+    presets_minutes: List[int] = Field(default_factory=lambda: [1])
+    use_exponential_backoff: bool = Field(default=False)
     max_retries: int = Field(default=0, description="0 = Infinite retry mode")
     rotate_ad: bool = Field(default=True)
     rotate_fd: bool = Field(default=True)
+    continue_after_success: bool = Field(default=True, description="Keep retrying after creating an instance")
 
 
 class TelegramConfig(BaseModel):

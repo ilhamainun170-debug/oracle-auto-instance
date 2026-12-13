@@ -4,8 +4,10 @@ Coordinates non-blocking instance creation retry loops, AD/FD rotation, backoff 
 and SSH key lifecycle (auto-delete on failed attempt, auto-upload to Telegram on success).
 """
 
+import shutil
 import time
 import uuid
+from pathlib import Path
 from typing import Callable, Optional, Tuple, Dict, Any
 from auth.oci_auth import OCIAuthManager
 from config.settings import AppSettings
@@ -49,6 +51,29 @@ class RetryEngine:
                 self.on_status_update(event_type, data)
             except Exception as ex:
                 logger.error(f"Status callback error: {ex}")
+
+    def _sleep_with_countdown(self, backoff_sec: int):
+        """Sleeps in 1-second intervals for responsive cancellation and countdown updates."""
+        sleep_elapsed = 0
+        while sleep_elapsed < backoff_sec and not self.stop_requested:
+            time.sleep(1)
+            sleep_elapsed += 1
+            if sleep_elapsed % 10 == 0:
+                remaining = backoff_sec - sleep_elapsed
+                self._notify("COUNTDOWN", {
+                    "session_id": self.session_id,
+                    "remaining_sec": remaining,
+                    "total_backoff_sec": backoff_sec
+                })
+
+    def _archive_successful_keys(self, instance_name: str, attempt_count: int):
+        """Preserves a copy of successful SSH keys so subsequent failed attempts cannot delete them."""
+        src_dir = Path(self.settings.storage.keys_dir) / instance_name
+        if not src_dir.exists():
+            return
+        backup_dir = Path(self.settings.storage.keys_dir) / "saved" / f"{instance_name}_{self.session_id}_attempt{attempt_count}"
+        backup_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_dir, backup_dir, dirs_exist_ok=True)
 
     def execute_provisioning_loop(self) -> Tuple[bool, Optional[Dict[str, Any]], str]:
         """
@@ -100,6 +125,7 @@ class RetryEngine:
 
         attempt_count = 0
         max_retries = self.settings.retry.max_retries  # 0 = infinite
+        last_success_details: Optional[Dict[str, Any]] = None
 
         while self.is_running and not self.stop_requested:
             attempt_count += 1
@@ -206,7 +232,17 @@ class RetryEngine:
                 )
                 self.repo.save_instance_record(hist_record)
 
+                self._archive_successful_keys(instance_obj.display_name, attempt_count)
                 self._notify("SUCCESS", details)
+                last_success_details = details
+
+                if self.settings.retry.continue_after_success and (max_retries == 0 or attempt_count < max_retries):
+                    logger.info(
+                        f"Continue-after-success enabled. Waiting {backoff_sec}s before next creation attempt..."
+                    )
+                    self._sleep_with_countdown(backoff_sec)
+                    continue
+
                 self.is_running = False
                 return True, details, f"Instance created on attempt #{attempt_count}. IP: {public_ip}"
 
@@ -225,25 +261,18 @@ class RetryEngine:
             })
 
             if max_retries > 0 and attempt_count >= max_retries:
-                msg = f"Maximum retry limit ({max_retries}) reached without success."
+                msg = f"Maximum retry limit ({max_retries}) reached."
                 logger.info(msg)
                 self._notify("FAILED", {"session_id": self.session_id, "error": msg})
                 self.is_running = False
+                if last_success_details is not None:
+                    return True, last_success_details, msg
                 return False, None, msg
 
-            # Sleep in 1-second intervals to allow fast cancellation responsiveness
-            sleep_elapsed = 0
-            while sleep_elapsed < backoff_sec and not self.stop_requested:
-                time.sleep(1)
-                sleep_elapsed += 1
-                if sleep_elapsed % 10 == 0:
-                    remaining = backoff_sec - sleep_elapsed
-                    self._notify("COUNTDOWN", {
-                        "session_id": self.session_id,
-                        "remaining_sec": remaining,
-                        "total_backoff_sec": backoff_sec
-                    })
+            self._sleep_with_countdown(backoff_sec)
 
         logger.info("Retry loop terminated.")
         self.is_running = False
+        if last_success_details is not None:
+            return True, last_success_details, "Retry loop stopped after successful creation."
         return False, None, "Retry loop stopped by user."
