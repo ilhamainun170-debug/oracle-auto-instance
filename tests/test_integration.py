@@ -180,3 +180,28 @@ def test_one_minute_backoff_and_continue_after_success(tmp_path):
     saved_dirs = list((tmp_path / "keys" / "saved").iterdir())
     assert len(saved_dirs) == 1
     assert (saved_dirs[0] / "id_rsa").is_file()
+
+
+def test_max_duration_minutes_stops_cleanly(tmp_path):
+    """Verify RetryEngine exits cleanly when max_duration_minutes deadline would be exceeded by backoff."""
+    settings = AppSettings.load_from_yaml("config/default_config.yaml")
+    settings.storage.db_path = str(tmp_path / "dur_test.db")
+    settings.storage.keys_dir = str(tmp_path / "keys")
+    settings.retry.max_retries = 0
+
+    auth = OCIAuthManager(settings.oci)
+    engine = RetryEngine(settings, auth)
+    engine._sleep_with_countdown = MagicMock()
+
+    with patch("retry.engine.NetworkProvisioner") as mock_net, patch("retry.engine.InstanceService") as mock_svc:
+        mock_net.return_value.get_or_create_network.return_value = "ocid1.subnet.oc1..fake"
+        svc_inst = mock_svc.return_value
+        svc_inst.list_availability_domains.return_value = ["AD-1"]
+        svc_inst.launch_instance.return_value = (False, None, "Out of host capacity.")
+
+        success, details, msg = engine.execute_provisioning_loop(max_duration_minutes=1)
+
+    assert success is False
+    assert details is None
+    assert "Maximum session duration (1m) reached" in msg
+    engine._sleep_with_countdown.assert_not_called()

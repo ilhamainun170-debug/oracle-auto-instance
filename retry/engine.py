@@ -75,7 +75,10 @@ class RetryEngine:
         backup_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src_dir, backup_dir, dirs_exist_ok=True)
 
-    def execute_provisioning_loop(self) -> Tuple[bool, Optional[Dict[str, Any]], str]:
+    def execute_provisioning_loop(
+        self,
+        max_duration_minutes: Optional[int] = None,
+    ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
         """
         Executes the main instance creation retry loop.
         Blocks worker thread while sleeping between attempts, supporting instant cancellation.
@@ -86,6 +89,11 @@ class RetryEngine:
         self.is_running = True
         self.stop_requested = False
         self.session_id = str(uuid.uuid4())[:8]
+        deadline = (
+            time.monotonic() + max_duration_minutes * 60
+            if max_duration_minutes and max_duration_minutes > 0
+            else None
+        )
 
         logger.info(f"--- Starting Instance Provisioning Session (ID: {self.session_id}) ---")
         self._notify("STARTED", {"session_id": self.session_id, "message": "Provisioning task started."})
@@ -128,6 +136,14 @@ class RetryEngine:
         last_success_details: Optional[Dict[str, Any]] = None
 
         while self.is_running and not self.stop_requested:
+            if deadline is not None and time.monotonic() >= deadline:
+                msg = f"Maximum session duration ({max_duration_minutes}m) reached."
+                logger.info(msg)
+                self.is_running = False
+                if last_success_details is not None:
+                    return True, last_success_details, msg
+                return False, None, msg
+
             attempt_count += 1
             if max_retries > 0 and attempt_count > max_retries:
                 msg = f"Maximum retry limit ({max_retries}) reached without success."
@@ -237,6 +253,11 @@ class RetryEngine:
                 last_success_details = details
 
                 if self.settings.retry.continue_after_success and (max_retries == 0 or attempt_count < max_retries):
+                    if deadline is not None and time.monotonic() + backoff_sec >= deadline:
+                        msg = f"Maximum session duration ({max_duration_minutes}m) reached after success."
+                        logger.info(msg)
+                        self.is_running = False
+                        return True, details, msg
                     logger.info(
                         f"Continue-after-success enabled. Waiting {backoff_sec}s before next creation attempt..."
                     )
@@ -264,6 +285,14 @@ class RetryEngine:
                 msg = f"Maximum retry limit ({max_retries}) reached."
                 logger.info(msg)
                 self._notify("FAILED", {"session_id": self.session_id, "error": msg})
+                self.is_running = False
+                if last_success_details is not None:
+                    return True, last_success_details, msg
+                return False, None, msg
+
+            if deadline is not None and time.monotonic() + backoff_sec >= deadline:
+                msg = f"Maximum session duration ({max_duration_minutes}m) reached."
+                logger.info(msg)
                 self.is_running = False
                 if last_success_details is not None:
                     return True, last_success_details, msg

@@ -88,7 +88,9 @@ def create(
     always_free: bool = True,
     infinite: bool = True,
     max_retries: Optional[int] = typer.Option(None, help="Override maximum retry attempts (0 = infinite)"),
+    max_duration_minutes: Optional[int] = typer.Option(None, help="Stop cleanly after N minutes (useful for CI)"),
     start_alert: bool = typer.Option(True, help="Send Telegram notification when provisioning starts"),
+    daily_reports: bool = typer.Option(True, help="Send scheduled 06:00 & 12:00 WIB summary reports while running"),
 ):
     """Launches the automatic instance creation retry engine."""
     setup_logger()
@@ -118,13 +120,13 @@ def create(
 
         engine = RetryEngine(settings, auth, on_status_update=on_update)
         report_scheduler = DailyReportScheduler(settings, notifier, settings.storage.db_path)
-        if settings.retry.max_retries == 0:
+        if daily_reports:
             report_scheduler.start()
         if start_alert:
             notifier.notify_creation_started(engine.session_id, settings.instance.display_name, settings.oci.region)
 
         try:
-            success, details, msg = engine.execute_provisioning_loop()
+            success, details, msg = engine.execute_provisioning_loop(max_duration_minutes=max_duration_minutes)
         finally:
             report_scheduler.stop()
 
